@@ -1,0 +1,23 @@
+import std.io
+import std.string
+import "../jwt.kl"
+
+fn main() {
+    String secret = std.string.string_create("your-256-bit-secret")
+    String payload = std.string.string_create("{\"sub\":\"1234567890\",\"name\":\"John Doe\",\"iat\":1516239022}")
+
+    // RFC 7515 A.1 标准测试向量
+    String expect = std.string.string_create("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c")
+
+    String token = jwt_sign_hs256(payload, secret)
+    std.io.println("token  = ", token)
+    std.io.println("expect = ", expect)
+    std.io.println("match  = ", std.string.string_equals(token, expect))
+
+    std.io.println("verify(正确密钥) = ", jwt_verify_hs256(token, secret))
+
+    String wrong = std.string.string_create("wrong-secret")
+    std.io.println("verify(错误密钥) = ", jwt_verify_hs256(token, wrong))
+
+    std.io.println("payload 解码 = ", jwt_payload(token))
+}

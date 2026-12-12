@@ -1,0 +1,6 @@
+{
+  "name": "jwt",
+  "version": "1.0.0",
+  "description": "JSON Web Token (HS256) 纯 Kaula 实现，符合 RFC 7519 / RFC 7515，零第三方依赖",
+  "dependencies": {}
+}

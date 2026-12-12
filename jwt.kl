@@ -1,0 +1,90 @@
+// jwt.kl — JSON Web Token (HS256) 纯 Kaula 实现
+//
+// 基于标准库 std.crypto（SHA-256/HMAC）、std.encoding（base64/hex）、
+// std.string 实现，无任何 C 辅助代码。
+//
+// 对外 API：
+//   jwt_sign_hs256(payload_json, secret) -> string  生成完整 JWT
+//   jwt_verify_hs256(token, secret)       -> bool   校验签名
+//   jwt_payload(token)                    -> string 提取并解码 payload
+//
+// 符合 RFC 7519 / RFC 7515（HS256），base64url 无填充。
+//
+// 说明：函数返回的长字符串在函数退出时其 KMM 作用域缓冲区会被回卷回收，
+// 故所有「作为返回值交还给调用方」的长字符串一律用 string_clone_global
+// 转存到幸存段，避免悬垂指针。
+
+import std.crypto
+import std.encoding
+import std.string
+
+// 标准 JWT header（HS256，固定）
+fn jwt_header() string {
+    return "{\"alg\":\"HS256\",\"typ\":\"JWT\"}"
+}
+
+// base64url 编码：标准 base64 -> base64url（+ -> -, / -> _, 去 =）
+fn b64url_encode(string b64) string {
+    return std.string.string_clone_global(
+        b64.replace('+', '-').replace('/', '_').replace_string("=", ""))
+}
+
+// base64url 解码：base64url -> 原始文本（仅对 JSON 文本安全）
+fn b64url_decode(string b64u) string {
+    string b64 = b64u.replace('-', '+').replace('_', '/')
+    if b64.len % 4 == 2 {
+        b64 = b64 + "=="
+    } else if b64.len % 4 == 3 {
+        b64 = b64 + "="
+    }
+    u64 outlen = 0
+    u8* raw = as<u8*>(std.encoding.base64_decode(b64.ptr, &outlen))
+    return std.string.string_clone_global(std.string.string_create(as<const char*>(raw)))
+}
+
+// HMAC-SHA256 签名并返回 base64url。
+// std.crypto.hmac_sha256 返回 hex 串，这里 hex_decode 转回原始二进制再 base64 编码，
+// 因为 JWT 签名必须是「原始 HMAC 摘要的 base64url」，而非 hex 串的 base64。
+fn sign_hs256(string signing_input, string secret) string {
+    string hex = std.crypto.hmac_sha256(secret.ptr, secret.len, signing_input.ptr, signing_input.len)
+    u64 rawlen = 0
+    u8* raw = as<u8*>(std.encoding.hex_decode(hex.ptr, &rawlen))
+    string b64 = std.encoding.base64_encode(as<void()>(raw), rawlen)
+    return b64url_encode(b64)
+}
+
+// 生成 HS256 JWT。payload_json 为任意 JSON 字符串（claims）。
+export fn jwt_sign_hs256(string payload_json, string secret) string {
+    string header = jwt_header()
+    string h = b64url_encode(std.encoding.base64_encode(as<void()>(header.ptr), header.len))
+    string p = b64url_encode(std.encoding.base64_encode(as<void()>(payload_json.ptr), payload_json.len))
+    string input = h + "." + p
+    string sig = sign_hs256(input, secret)
+    return std.string.string_clone_global(input + "." + sig)
+}
+
+// 校验 HS256 JWT 签名。返回 true 表示签名有效。
+export fn jwt_verify_hs256(string token, string secret) bool {
+    u64 n = 0
+    string* parts = std.string.string_split(token, '.', &n)
+    if n != 3 {
+        return false
+    }
+    string h = parts[0]
+    string p = parts[1]
+    string sig = parts[2]
+    string input = h + "." + p
+    string expect = sign_hs256(input, secret)
+    return std.string.string_equals(expect, sig)
+}
+
+// 提取并 base64url 解码 payload（不校验签名，调用方按需先 verify）。
+export fn jwt_payload(string token) string {
+    u64 n = 0
+    string* parts = std.string.string_split(token, '.', &n)
+    if n < 2 {
+        return ""
+    }
+    string p = parts[1]
+    return b64url_decode(p)
+}

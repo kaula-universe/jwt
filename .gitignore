@@ -1,0 +1,8 @@
+# kaulac 编译产物与缓存
+cache/
+out/
+*.o
+*.obj
+*.exe
+*.pdb
+test_jwt
